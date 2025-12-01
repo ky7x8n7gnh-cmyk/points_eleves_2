@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Gestion des points</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1976d2" />
+
+  <!-- Manifest PWA -->
+  <link rel="manifest" href="manifest.webmanifest" />
+
+  <!-- Icône pour l'écran d'accueil -->
+  <link rel="apple-touch-icon" href="icon-192.png" />
+
+  <style>
+    :root { font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; padding: 0; background: #f5f5f5; }
+    header { background: #333; color: #fff; padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    main { padding: 10px; }
+    button { cursor: pointer; }
+    .hidden { display: none; }
+
+    .class-list { list-style: none; padding: 0; margin: 0 0 15px 0; }
+    .class-list li { margin-bottom: 8px; }
+    .class-button { width: 100%; text-align: left; padding: 10px; border-radius: 6px; border: 1px solid #ccc; background: #fff; font-size: 16px; }
+
+    textarea { width: 100%; min-height: 120px; resize: vertical; }
+    input[type="text"], input[type="number"] { width: 100%; box-sizing: border-box; padding: 6px; margin-bottom: 8px; }
+
+    .btn-primary { background: #1976d2; color: #fff; border: none; padding: 8px 12px; border-radius: 4px; font-size: 15px; }
+    .btn-secondary { background: #e0e0e0; border: none; padding: 6px 10px; border-radius: 4px; font-size: 14px; }
+
+    .class-menu-buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .add-page { margin-top: 12px; }
+    .add-page-row { display: flex; gap: 6px; }
+    .add-page-row input { flex: 1; }
+
+    .danger-btn {
+      background: #ffebee;
+      border: 1px solid #e57373;
+      color: #b71c1c;
+    }
+
+    .students-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .student-card { position: relative; background: #ffffff; border-radius: 8px; border: 1px solid #ccc; height: 70px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+    .student-zone { position: absolute; top: 0; bottom: 0; width: 50%; }
+    .student-zone.minus { left: 0; background: #ffebee; }
+    .student-zone.plus { right: 0; background: #e8f5e9; }
+    .student-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; padding: 4px; }
+    .student-name { font-size: 14px; font-weight: 600; }
+    .student-points { font-size: 13px; margin-top: 2px; opacity: 0.8; }
+
+    table { width: 100%; border-collapse: collapse; background: #fff; margin-top: 10px; }
+    th, td { border: 1px solid #ddd; padding: 6px; font-size: 14px; text-align: center; }
+    th { background: #f0f0f0; }
+    td.name-cell { text-align: left; }
+
+    .info { font-size: 13px; color: #555; margin-top: 4px; }
+  </style>
+</head>
+<body>
+<header>
+  <button id="backButton" class="btn-secondary hidden">← Retour</button>
+  <h1 id="headerTitle">Gestion des points</h1>
+</header>
+
+<main>
+  <!-- ACCUEIL -->
+  <section id="homeView">
+    <h2>Choisir une classe</h2>
+    <ul id="classList" class="class-list"></ul>
+
+    <h3>Ajouter une classe</h3>
+    <label>Nom de la classe :</label>
+    <input type="text" id="classNameInput" placeholder="6e A, 5e B, 3e4..." />
+    <label>Liste des élèves (un par ligne) :</label>
+    <textarea id="studentsInput" placeholder="Élève 1
+Élève 2
+Élève 3"></textarea>
+    <button id="createClassBtn" class="btn-primary">Créer la classe</button>
+  </section>
+
+  <!-- MENU DE CLASSE -->
+  <section id="classMenuView" class="hidden">
+    <h2 id="classMenuTitle"></h2>
+
+    <p><strong>Pages de points :</strong></p>
+    <div id="pagesList" class="class-menu-buttons"></div>
+
+    <div class="add-page">
+      <label>Ajouter une page :</label>
+      <div class="add-page-row">
+        <input type="text" id="newPageNameInput" placeholder="Retards, Devoirs, Sanctions..." />
+        <button id="addPageBtn" class="btn-secondary">Ajouter</button>
+      </div>
+    </div>
+
+    <button id="openSummaryView" class="btn-primary" style="margin-top:12px;">
+      Tableau récapitulatif
+    </button>
+
+    <button id="deleteClassBtn" class="btn-secondary danger-btn" style="margin-top:12px;">
+      Supprimer la classe
+    </button>
+  </section>
+
+  <!-- PAGE DE POINTS (Participation, Retards, etc.) -->
+  <section id="pointsView" class="hidden">
+    <p class="info" id="pointsInfo">
+      Touchez la partie <strong>gauche</strong> pour +1 point, la partie <strong>droite</strong> pour −1 point.
+    </p>
+    <div id="studentsGrid" class="students-grid"></div>
+  </section>
+
+  <!-- RÉCAPITULATIF -->
+  <section id="summaryView" class="hidden">
+    <p class="info">Tableau récapitulatif des points pour chaque page.</p>
+    <table>
+      <thead>
+        <tr id="summaryHeaderRow"></tr>
+      </thead>
+      <tbody id="summaryBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+  const STORAGE_KEY = 'points_classes_v2';
+  let appData = {
+    classes: [],
+    currentClassId: null,
+    currentPageId: null
+  };
+
+  // -------- Chargement / sauvegarde + migration éventuelle --------
+  function loadData() {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try { appData = JSON.parse(saved); } catch (e) {}
+    }
+    if (!appData.classes) appData.classes = [];
+
+    // Migration ancien format (points directement dans students)
+    appData.classes.forEach(c => {
+      if (!c.pages) {
+        const students = c.students || [];
+        const points = students.map(s => (typeof s.points === 'number' ? s.points : 0));
+        c.students = students.map(s => ({ name: s.name }));
+        c.pages = [{
+          id: 'page_participation',
+          name: 'Participation',
+          points: points
+        }];
+      }
+    });
+  }
+
+  function saveData() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+  }
+
+  function getCurrentClass() {
+    return appData.classes.find(c => c.id === appData.currentClassId) || null;
+  }
+
+  function getCurrentPageObj(c) {
+    if (!c || !c.pages || c.pages.length === 0) return null;
+    let p = c.pages.find(p => p.id === appData.currentPageId);
+    if (!p) {
+      p = c.pages[0];
+      appData.currentPageId = p.id;
+      saveData();
+    }
+    return p;
+  }
+
+  // -------- Navigation entre vues --------
+  const homeView = document.getElementById('homeView');
+  const classMenuView = document.getElementById('classMenuView');
+  const pointsView = document.getElementById('pointsView');
+  const summaryView = document.getElementById('summaryView');
+  const headerTitle = document.getElementById('headerTitle');
+  const backButton = document.getElementById('backButton');
+
+  function showView(view) {
+    homeView.classList.add('hidden');
+    classMenuView.classList.add('hidden');
+    pointsView.classList.add('hidden');
+    summaryView.classList.add('hidden');
+    backButton.classList.remove('hidden');
+
+    if (view === 'home') {
+      homeView.classList.remove('hidden');
+      headerTitle.textContent = 'Gestion des points';
+      backButton.classList.add('hidden');
+    } else if (view === 'classMenu') {
+      classMenuView.classList.remove('hidden');
+      const c = getCurrentClass();
+      headerTitle.textContent = c ? c.name : 'Classe';
+    } else if (view === 'points') {
+      pointsView.classList.remove('hidden');
+      const c = getCurrentClass();
+      const p = getCurrentPageObj(c);
+      headerTitle.textContent = c ? (c.name + ' – ' + (p ? p.name : 'Points')) : 'Points';
+    } else if (view === 'summary') {
+      summaryView.classList.remove('hidden');
+      const c = getCurrentClass();
+      headerTitle.textContent = c ? c.name + ' – Récapitulatif' : 'Récapitulatif';
+    }
+  }
+
+  backButton.addEventListener('click', () => {
+    if (!appData.currentClassId) {
+      showView('home');
+      return;
+    }
+    const isPoints = !pointsView.classList.contains('hidden');
+    const isSummary = !summaryView.classList.contains('hidden');
+    if (isPoints || isSummary) {
+      showView('classMenu');
+    } else {
+      appData.currentClassId = null;
+      appData.currentPageId = null;
+      saveData();
+      renderHome();
+      showView('home');
+    }
+  });
+
+  // -------- Accueil : liste des classes --------
+  const classListEl = document.getElementById('classList');
+  const classNameInput = document.getElementById('classNameInput');
+  const studentsInput = document.getElementById('studentsInput');
+  const createClassBtn = document.getElementById('createClassBtn');
+  const classMenuTitle = document.getElementById('classMenuTitle');
+
+  function renderHome() {
+    classListEl.innerHTML = '';
+    if (appData.classes.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'Aucune classe pour le moment.';
+      classListEl.appendChild(li);
+      return;
+    }
+    appData.classes.forEach(c => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.className = 'class-button';
+      btn.textContent = c.name;
+      btn.onclick = () => {
+        appData.currentClassId = c.id;
+        const cl = getCurrentClass();
+        const p = getCurrentPageObj(cl);
+        if (p) appData.currentPageId = p.id;
+        saveData();
+        renderClassMenu();
+        showView('classMenu');
+      };
+      li.appendChild(btn);
+      classListEl.appendChild(li);
+    });
+  }
+
+  createClassBtn.addEventListener('click', () => {
+    const name = classNameInput.value.trim();
+    const lines = studentsInput.value.split('\n').map(l => l.trim()).filter(l => l);
+    if (!name || !lines.length) {
+      alert('Nom de classe ou élèves manquants.');
+      return;
+    }
+    const id = 'c_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    const students = lines.map(n => ({ name: n }));
+    const points = students.map(() => 0);
+    const pageId = 'page_participation_' + Date.now();
+
+    const newClass = {
+      id,
+      name,
+      students,
+      pages: [
+        { id: pageId, name: 'Participation', points }
+      ]
+    };
+
+    appData.classes.push(newClass);
+    appData.currentClassId = id;
+    appData.currentPageId = pageId;
+    saveData();
+
+    classNameInput.value = '';
+    studentsInput.value = '';
+    renderHome();
+    renderClassMenu();
+    showView('classMenu');
+  });
+
+  // -------- Menu de classe (pages + recap + suppression) --------
+  const pagesList = document.getElementById('pagesList');
+  const newPageNameInput = document.getElementById('newPageNameInput');
+  const addPageBtn = document.getElementById('addPageBtn');
+  const openSummaryViewBtn = document.getElementById('openSummaryView');
+  const deleteClassBtn = document.getElementById('deleteClassBtn');
+
+  function renderClassMenu() {
+    const c = getCurrentClass();
+    if (!c) return;
+    classMenuTitle.textContent = 'Classe : ' + c.name;
+
+    pagesList.innerHTML = '';
+    (c.pages || []).forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'btn-primary';
+      btn.style.width = '100%';
+      btn.textContent = p.name;
+      btn.onclick = () => {
+        appData.currentPageId = p.id;
+        saveData();
+        renderPointsView();
+        showView('points');
+      };
+      pagesList.appendChild(btn);
+    });
+  }
+
+  addPageBtn.addEventListener('click', () => {
+    const c = getCurrentClass();
+    if (!c) return;
+    const name = newPageNameInput.value.trim();
+    if (!name) {
+      alert('Merci de saisir un nom de page (Retards, Devoirs...).');
+      return;
+    }
+    const id = 'p_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    const points = c.students.map(() => 0);
+    c.pages.push({ id, name, points });
+    newPageNameInput.value = '';
+    saveData();
+    renderClassMenu();
+  });
+
+  openSummaryViewBtn.addEventListener('click', () => {
+    renderSummaryView();
+    showView('summary');
+  });
+
+  deleteClassBtn.addEventListener('click', () => {
+    const c = getCurrentClass();
+    if (!c) return;
+    if (!confirm('Supprimer définitivement la classe "' + c.name + '" ?')) return;
+    appData.classes = appData.classes.filter(cl => cl.id !== c.id);
+    appData.currentClassId = null;
+    appData.currentPageId = null;
+    saveData();
+    renderHome();
+    showView('home');
+  });
+
+  // -------- Vue points (Participation, Retards...) --------
+  const studentsGrid = document.getElementById('studentsGrid');
+
+  function ensurePagePointsSize(c, p) {
+    if (!c || !p) return;
+    if (!Array.isArray(p.points)) p.points = [];
+    while (p.points.length < c.students.length) {
+      p.points.push(0);
+    }
+  }
+
+  function renderPointsView() {
+    const c = getCurrentClass();
+    if (!c) return;
+    const p = getCurrentPageObj(c);
+    if (!p) return;
+
+    ensurePagePointsSize(c, p);
+
+    studentsGrid.innerHTML = '';
+    c.students.forEach((s, index) => {
+      const card = document.createElement('div');
+      card.className = 'student-card';
+
+      const zoneMinus = document.createElement('div');
+      zoneMinus.className = 'student-zone minus';
+      zoneMinus.dataset.index = index;
+      zoneMinus.dataset.action = 'minus';
+
+      const zonePlus = document.createElement('div');
+      zonePlus.className = 'student-zone plus';
+      zonePlus.dataset.index = index;
+      zonePlus.dataset.action = 'plus';
+
+      const label = document.createElement('div');
+      label.className = 'student-label';
+      const pts = p.points[index] || 0;
+      label.innerHTML = `<div class="student-name">${s.name}</div>
+                         <div class="student-points">${pts} pt${Math.abs(pts) > 1 ? 's' : ''}</div>`;
+
+      card.append(zoneMinus, zonePlus, label);
+      studentsGrid.appendChild(card);
+    });
+  }
+
+  studentsGrid.addEventListener('click', e => {
+    const action = e.target.dataset.action;
+    const index = e.target.dataset.index;
+    const c = getCurrentClass();
+    const p = getCurrentPageObj(c);
+    if (!c || !p || index === undefined) return;
+
+    ensurePagePointsSize(c, p);
+
+    if (action === 'plus') p.points[index]++;
+    if (action === 'minus') p.points[index]--;
+    saveData();
+    renderPointsView();
+  });
+
+  // -------- Récapitulatif --------
+  const summaryHeaderRow = document.getElementById('summaryHeaderRow');
+  const summaryBody = document.getElementById('summaryBody');
+
+  function renderSummaryView() {
+    const c = getCurrentClass();
+    if (!c) return;
+    const pages = c.pages || [];
+
+    summaryHeaderRow.innerHTML = '';
+    summaryBody.innerHTML = '';
+
+    const thName = document.createElement('th');
+    thName.textContent = 'Élève';
+    summaryHeaderRow.appendChild(thName);
+
+    pages.forEach(p => {
+      const th = document.createElement('th');
+      th.textContent = p.name;
+      summaryHeaderRow.appendChild(th);
+    });
+
+    c.students.forEach((s, i) => {
+      const tr = document.createElement('tr');
+      const tdName = document.createElement('td');
+      tdName.className = 'name-cell';
+      tdName.textContent = s.name;
+      tr.appendChild(tdName);
+
+      pages.forEach(p => {
+        ensurePagePointsSize(c, p);
+        const td = document.createElement('td');
+        const val = p.points[i] || 0;
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+
+      summaryBody.appendChild(tr);
+    });
+  }
+
+  // -------- Service worker --------
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(console.error);
+    });
+  }
+
+  // -------- Initialisation --------
+  window.addEventListener('load', () => {
+    loadData();
+    renderHome();
+    if (appData.currentClassId && getCurrentClass()) {
+      renderClassMenu();
+      showView('classMenu');
+    } else {
+      showView('home');
+    }
+  });
+</script>
+</body>
+</html>
